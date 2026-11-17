@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use App\Notifications\ResetPassword;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class PasswordResetController extends Controller
 {
@@ -65,15 +66,22 @@ class PasswordResetController extends Controller
             ], 422);
         }
 
-        // Generate password reset token
         $token = Password::createToken($user);
 
-        // Send custom notification
-        $user->notify(new ResetPassword($token));
+        try {
+            $user->notify(new ResetPassword($token));
+        } catch (TransportExceptionInterface $e) {
+            report($e);
+
+            return response()->json([
+                'success' => false,
+                'message' => __('messages.auth.reset_mail_failed'),
+            ], 503);
+        }
 
         return response()->json([
             'success' => true,
-            'message' => __('messages.auth.verification_sent')
+            'message' => __('messages.auth.password_reset_sent'),
         ]);
     }
 

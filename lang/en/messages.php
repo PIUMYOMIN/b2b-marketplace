@@ -20,6 +20,8 @@ return [
         'admin_required'          => 'Unauthorized. Admin access required.',
         'email_already_verified'  => 'Email already verified.',
         'verification_sent'       => 'Verification email resent.',
+        'password_reset_sent'     => 'If that account exists, a password reset email is on its way.',
+        'reset_mail_failed'       => 'We could not send the reset email. Please try again later or contact support.',
         'email_required_for_reset' => 'Password reset requires an email address on your account. Please add an email in your profile settings.',
     ],
 
