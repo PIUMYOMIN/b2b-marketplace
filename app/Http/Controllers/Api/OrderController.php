@@ -134,6 +134,7 @@ class OrderController extends Controller
                     'seller.sellerProfile:id,user_id,store_name,store_slug,store_logo',
                 ])
                 ->where('seller_id', $user->id)
+                ->visibleToSeller()
                 ->orderBy('created_at', 'desc')
                 ->get();
         } else if ($user->hasRole('buyer')) {
@@ -1251,6 +1252,13 @@ class OrderController extends Controller
             return response()->json(['success' => false, 'message' => 'Only pending orders can be confirmed'], 400);
         }
 
+        if (! $order->sellerMayFulfill()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This order is waiting for payment and cannot be fulfilled yet.',
+            ], 422);
+        }
+
         $previousStatus = $order->status;
         $order->status = 'confirmed';
         $order->save();
@@ -1298,6 +1306,13 @@ class OrderController extends Controller
             ], 400);
         }
 
+        if (! $order->sellerMayFulfill()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This order is waiting for payment and cannot be fulfilled yet.',
+            ], 422);
+        }
+
         $previousStatus = $order->status;
 
         $order->update([
@@ -1331,6 +1346,13 @@ class OrderController extends Controller
                 'success' => false,
                 'message' => 'Order cannot be shipped in current status'
             ], 400);
+        }
+
+        if (! $order->sellerMayFulfill()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This order is waiting for payment and cannot be fulfilled yet.',
+            ], 422);
         }
 
         $request->validate([
@@ -1548,6 +1570,7 @@ class OrderController extends Controller
 
         $orders = Order::with(['items', 'buyer'])
             ->where('seller_id', $user->id)
+            ->visibleToSeller()
             ->orderBy('created_at', 'desc')
             ->limit(10)
             ->get();
@@ -1572,11 +1595,12 @@ class OrderController extends Controller
             ], 403);
         }
 
-        $totalOrders = Order::where('seller_id', $user->id)->count();
-        $pendingOrders = Order::where('seller_id', $user->id)->where('status', self::STATUS_PENDING)->count();
-        $confirmedOrders = Order::where('seller_id', $user->id)->where('status', self::STATUS_CONFIRMED)->count();
-        $shippedOrders = Order::where('seller_id', $user->id)->where('status', self::STATUS_SHIPPED)->count();
-        $deliveredOrders = Order::where('seller_id', $user->id)->where('status', self::STATUS_DELIVERED)->count();
+        $sellerOrders = Order::where('seller_id', $user->id)->visibleToSeller();
+        $totalOrders = (clone $sellerOrders)->count();
+        $pendingOrders = (clone $sellerOrders)->where('status', self::STATUS_PENDING)->count();
+        $confirmedOrders = (clone $sellerOrders)->where('status', self::STATUS_CONFIRMED)->count();
+        $shippedOrders = (clone $sellerOrders)->where('status', self::STATUS_SHIPPED)->count();
+        $deliveredOrders = (clone $sellerOrders)->where('status', self::STATUS_DELIVERED)->count();
 
         $totalRevenue = Order::where('seller_id', $user->id)
             ->where('status', self::STATUS_DELIVERED)
@@ -1592,6 +1616,7 @@ class OrderController extends Controller
                 'delivered_orders' => $deliveredOrders,
                 'total_revenue' => $totalRevenue,
                 'pending_revenue' => Order::where('seller_id', $user->id)
+                    ->visibleToSeller()
                     ->whereIn('status', [self::STATUS_PENDING, self::STATUS_CONFIRMED, self::STATUS_SHIPPED])
                     ->sum('total_amount')
             ]

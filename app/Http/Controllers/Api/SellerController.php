@@ -371,6 +371,7 @@ class SellerController extends Controller
     private function getRecentActivity($sellerId)
     {
         $recentOrders = Order::where('seller_id', $sellerId)
+            ->visibleToSeller()
             ->with(['buyer:id,name,email'])
             ->select(['id', 'order_number', 'status', 'total_amount', 'created_at', 'buyer_id'])
             ->orderBy('created_at', 'desc')
@@ -6114,6 +6115,7 @@ class SellerController extends Controller
                 ->count();
 
             $pendingOrders = Order::where('seller_id', $user->id)
+                ->visibleToSeller()
                 ->whereIn('status', ['pending', 'processing'])
                 ->count();
 

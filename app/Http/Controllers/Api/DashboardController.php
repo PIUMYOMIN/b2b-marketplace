@@ -962,6 +962,10 @@ class DashboardController extends Controller
             // seller_id is directly on orders — no order_items join needed
             $recentOrders = DB::table('orders')
                 ->where('orders.seller_id', $user->id)
+                ->where(function ($query) {
+                    $query->where('orders.payment_method', 'cash_on_delivery')
+                        ->orWhereIn('orders.payment_status', ['paid', 'refunded']);
+                })
                 ->select(
                     'orders.id',
                     'orders.order_number',

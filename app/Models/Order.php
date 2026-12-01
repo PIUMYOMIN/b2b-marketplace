@@ -644,6 +644,30 @@ class Order extends Model
     }
 
     /**
+     * Cash on delivery is payable on receipt. Mobile and wallet orders
+     * stay hidden from the seller until the gateway marks them paid.
+     */
+    public function sellerMayFulfill(): bool
+    {
+        if ($this->payment_method === self::PAYMENT_CASH_ON_DELIVERY) {
+            return true;
+        }
+
+        return $this->payment_status === self::PAYMENT_STATUS_PAID;
+    }
+
+    public function scopeVisibleToSeller($query)
+    {
+        return $query->where(function ($inner) {
+            $inner->where('payment_method', self::PAYMENT_CASH_ON_DELIVERY)
+                ->orWhereIn('payment_status', [
+                    self::PAYMENT_STATUS_PAID,
+                    self::PAYMENT_STATUS_REFUNDED,
+                ]);
+        });
+    }
+
+    /**
      * Get the estimated delivery date.
      */
     public function getEstimatedDeliveryDate()
