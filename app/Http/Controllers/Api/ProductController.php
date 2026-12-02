@@ -64,7 +64,10 @@ class ProductController extends Controller
                 ];
             });
 
-            return response()->json($payload);
+            return response()->json($payload)->header(
+                'Cache-Control',
+                'no-store, no-cache, must-revalidate'
+            );
         }
 
         $query = Product::publiclyVisible()
