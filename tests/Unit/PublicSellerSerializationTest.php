@@ -3,7 +3,10 @@
 namespace Tests\Unit;
 
 use App\Http\Controllers\Api\SellerController;
+use App\Http\Resources\ProductResource;
+use App\Http\Resources\ReviewResource;
 use App\Models\Product;
+use App\Models\ProductReview;
 use App\Models\SellerProfile;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
@@ -136,6 +139,82 @@ class PublicSellerSerializationTest extends TestCase
         $this->assertArrayNotHasKey(
             'identity_document_front',
             $formatted->getRelation('seller')['seller_profile']
+        );
+    }
+
+    public function test_product_detail_resource_includes_public_store_logo_url(): void
+    {
+        Schema::create('product_variants', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('product_id');
+            $table->decimal('price', 10, 2)->nullable();
+            $table->decimal('quantity', 10, 2)->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->unsignedInteger('position')->default(0);
+            $table->softDeletes();
+        });
+
+        try {
+            $logoPath = 'sellers/12/logo.png';
+            $profile = new SellerProfile;
+            $profile->forceFill([
+                'id' => 12,
+                'status' => SellerProfile::STATUS_ACTIVE,
+                'store_name' => 'Public Store',
+                'store_logo' => $logoPath,
+            ]);
+
+            $seller = new User;
+            $seller->forceFill(['id' => 34, 'name' => 'Public Seller']);
+            $seller->setRelation('sellerProfile', $profile);
+
+            $product = new Product;
+            $product->forceFill([
+                'id' => 56,
+                'status' => 'approved',
+                'is_active' => true,
+                'product_type' => 'physical',
+                'price' => 100,
+                'quantity' => 1,
+                'images' => [],
+            ]);
+            $product->setRelation('seller', $seller);
+
+            $data = (new ProductResource($product))->resolve(Request::create('/'));
+
+            $this->assertSame(
+                Storage::disk('public')->url($logoPath),
+                $data['seller']['logo']
+            );
+        } finally {
+            Schema::dropIfExists('product_variants');
+        }
+    }
+
+    public function test_product_review_resource_includes_public_buyer_profile_photo(): void
+    {
+        $buyer = new User;
+        $buyer->forceFill([
+            'id' => 7,
+            'name' => 'Aye Aye',
+            'profile_photo' => 'buyers/7/profile.png',
+        ]);
+
+        $review = new ProductReview;
+        $review->forceFill([
+            'id' => 3,
+            'rating' => 5,
+            'comment' => 'Great product',
+            'created_at' => now(),
+        ]);
+        $review->setRelation('buyer', $buyer);
+
+        $data = (new ReviewResource($review))->resolve(Request::create('/'));
+
+        $this->assertSame('Aye Aye', $data['buyer']['name']);
+        $this->assertSame(
+            url('storage/buyers/7/profile.png'),
+            $data['buyer']['profile_photo']
         );
     }
 }

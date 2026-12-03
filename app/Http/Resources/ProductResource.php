@@ -57,6 +57,19 @@ class ProductResource extends JsonResource
         }, $images);
     }
 
+    private function normalizeSellerLogo(?string $logo): ?string
+    {
+        if (empty($logo)) {
+            return null;
+        }
+
+        if (filter_var($logo, FILTER_VALIDATE_URL)) {
+            return $logo;
+        }
+
+        return Storage::disk('public')->url(ltrim($logo, '/'));
+    }
+
     public function toArray($request): array
     {
         return [
@@ -187,7 +200,7 @@ class ProductResource extends JsonResource
                     'name'           => $this->seller->name,
                     'store_name'     => $profile?->store_name,
                     'store_slug'     => $profile?->store_slug,
-                    'logo'           => $profile?->logo,
+                    'logo'           => $this->normalizeSellerLogo($profile?->store_logo),
                     'average_rating' => $profile?->average_rating,
                 ], $this->sellerTrustFields($profile));
             }),

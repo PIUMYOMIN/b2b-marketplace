@@ -22,7 +22,12 @@ class ReviewResource extends JsonResource
             'buyer' => $this->whenLoaded('buyer', function() {
                 return [
                     'name' => $this->buyer->name,
-                    'company' => $this->buyer->company_name
+                    'company' => $this->buyer->company_name,
+                    'profile_photo' => $this->buyer->profile_photo
+                        ? (str_starts_with($this->buyer->profile_photo, 'http')
+                            ? $this->buyer->profile_photo
+                            : url('storage/' . ltrim($this->buyer->profile_photo, '/')))
+                        : null,
                 ];
             }),
             'created_at' => $this->created_at->format('M d, Y')
