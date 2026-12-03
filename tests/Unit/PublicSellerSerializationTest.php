@@ -186,6 +186,8 @@ class PublicSellerSerializationTest extends TestCase
                 'status' => SellerProfile::STATUS_ACTIVE,
                 'store_name' => 'Public Store',
                 'store_logo' => $logoPath,
+                'reviews_avg_rating' => 5,
+                'reviews_count' => 1,
             ]);
 
             $seller = new User;
@@ -210,6 +212,8 @@ class PublicSellerSerializationTest extends TestCase
                 Storage::disk('public')->url($logoPath),
                 $data['seller']['logo']
             );
+            $this->assertSame(5, $data['seller']['average_rating']);
+            $this->assertSame(1, $data['seller']['reviews_count']);
         } finally {
             Schema::dropIfExists('product_variants');
         }

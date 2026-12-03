@@ -201,7 +201,8 @@ class ProductResource extends JsonResource
                     'store_name'     => $profile?->store_name,
                     'store_slug'     => $profile?->store_slug,
                     'logo'           => $this->normalizeSellerLogo($profile?->store_logo),
-                    'average_rating' => $profile?->average_rating,
+                    'average_rating' => $profile?->reviews_avg_rating,
+                    'reviews_count'  => $profile?->reviews_count,
                 ], $this->sellerTrustFields($profile));
             }),
             'category'         => $this->whenLoaded('category', fn() => [

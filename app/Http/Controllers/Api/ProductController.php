@@ -307,7 +307,9 @@ class ProductController extends Controller
     {
         $product = Product::publiclyVisible()
             ->with([
-                'seller.sellerProfile',
+                'seller.sellerProfile' => fn ($query) => $query
+                    ->withAvg('reviews', 'rating')
+                    ->withCount('reviews'),
                 'category',
                 'options.values',
                 'activeVariants.optionValues.option',
