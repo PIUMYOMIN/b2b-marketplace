@@ -26,6 +26,8 @@ class PublicSellerSerializationTest extends TestCase
         Schema::create('seller_profiles', function (Blueprint $table): void {
             $table->id();
             $table->string('identity_document_front')->nullable();
+            $table->string('status')->nullable();
+            $table->string('store_name')->nullable();
             $table->softDeletes();
         });
     }
@@ -68,6 +70,28 @@ class PublicSellerSerializationTest extends TestCase
         $this->assertArrayHasKey('user', $publicData);
         $this->assertArrayNotHasKey('email', $publicData['user']);
         $this->assertArrayNotHasKey('reviews', $publicData);
+    }
+
+    public function test_seller_list_can_include_public_profiles_under_review(): void
+    {
+        DB::table('seller_profiles')->insert([
+            ['status' => 'approved', 'store_name' => 'Approved Store'],
+            ['status' => 'under_review', 'store_name' => 'Under Review Store'],
+            ['status' => 'rejected', 'store_name' => 'Rejected Store'],
+            ['status' => 'suspended', 'store_name' => 'Suspended Store'],
+            ['status' => 'active', 'store_name' => ''],
+        ]);
+
+        $controller = new PublicSellerSerializationController;
+
+        $this->assertSame(
+            [1, 5],
+            $controller->visibleSellerIds(false),
+        );
+        $this->assertSame(
+            [1, 2],
+            $controller->visibleSellerIds(true),
+        );
     }
 
     public function test_document_urls_are_temporary_signed_links_without_file_paths(): void
@@ -221,6 +245,14 @@ class PublicSellerSerializationTest extends TestCase
 
 final class PublicSellerSerializationController extends SellerController
 {
+    public function visibleSellerIds(bool $includePending): array
+    {
+        return $this->applyPublicSellerVisibilityFilter(
+            SellerProfile::query(),
+            $includePending,
+        )->orderBy('id')->pluck('id')->all();
+    }
+
     public function serializePublicSeller(SellerProfile $seller): array
     {
         return $this->formatPublicSeller($seller);

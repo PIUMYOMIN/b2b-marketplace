@@ -12,6 +12,7 @@ use App\Models\SellerProfile;
 use App\Models\DeliveryArea;
 use App\Models\BusinessType;
 use App\Models\ShippingSetting;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -87,7 +88,8 @@ class SellerController extends Controller
             'business_type' => 'sometimes|string|in:individual,company,retail,wholesale,manufacturer,partnership,cooperative',
             'city' => 'sometimes|string|max:100',
             'min_rating' => 'sometimes|numeric|min:0|max:5',
-            'sort' => 'sometimes|in:newest,rating,name'
+            'sort' => 'sometimes|in:newest,rating,name',
+            'include_pending' => 'sometimes|boolean',
         ]);
 
         // Validation failed
@@ -104,8 +106,11 @@ class SellerController extends Controller
         // Base query
         $query = SellerProfile::with(['user', 'reviews'])
             ->withAvg('reviews', 'rating')
-            ->withCount('reviews', 'products')
-            ->whereIn('status', ['approved', 'active']);
+            ->withCount('reviews', 'products');
+        $this->applyPublicSellerVisibilityFilter(
+            $query,
+            $request->boolean('include_pending'),
+        );
 
         // Apply filters
         if ($request->has('search') && $request->search !== null) {
@@ -156,6 +161,15 @@ class SellerController extends Controller
                 'last_page' => $sellers->lastPage(),
             ]
         ]);
+    }
+
+    protected function applyPublicSellerVisibilityFilter(
+        Builder $query,
+        bool $includePending,
+    ): Builder {
+        return $includePending
+            ? $query->publiclyVisible()
+            : $query->whereIn('status', ['approved', 'active']);
     }
 
     /**
