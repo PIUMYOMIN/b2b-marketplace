@@ -10,8 +10,8 @@ use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Notifications\SubscriptionApproved;
+use App\Notifications\SubscriptionAutoActivated;
 use App\Notifications\SubscriptionRejected;
-use App\Notifications\SubscriptionRequestSubmitted;
 use App\Services\Payment\PaymentService;
 use App\Services\SellerProductLimit;
 use App\Services\SellerProductLimitService;
@@ -307,9 +307,8 @@ class SubscriptionController extends Controller
      * POST /seller/subscription/upgrade
      * Body: { plan_slug: 'professional' | 'enterprise', payment_reference?: string }
      *
-     * For paid plans this creates a pending payment request for admin approval.
-     * The current active plan remains usable until an admin approves the request.
-     * For Basic (free) downgrades it resets immediately.
+     * Paid plans activate immediately after the payment reference is verified.
+     * Basic (free) downgrades reset immediately.
      */
     public function upgrade(Request $request): JsonResponse
     {
@@ -324,25 +323,6 @@ class SubscriptionController extends Controller
             ->firstOrFail();
 
         $seller = $request->user();
-
-        $current = $this->activeSubscription($seller->id);
-        $isProfessionalRenewal = $this->limits->isProfessionalRenewal($current, $plan);
-
-        if ($current && $current->plan_id === $plan->id && ! $isProfessionalRenewal) {
-            return response()->json([
-                'success' => false,
-                'message' => "You are already on the {$plan->name} plan.",
-                'error'   => 'already_on_plan',
-            ], 422);
-        }
-
-        if ($current && (float) $current->plan?->price_mmk > 0 && ! $isProfessionalRenewal) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Your current paid plan remains active until it expires. You can select another plan after expiry.',
-                'error'   => 'active_plan_change_unavailable',
-            ], 422);
-        }
 
         // Paid plan but no payment reference supplied
         if ($plan->price_mmk > 0 && empty($request->payment_reference)) {
@@ -393,6 +373,72 @@ class SubscriptionController extends Controller
                     'error'   => 'payment_not_confirmed',
                 ], 422);
             }
+
+            $paymentReferences = array_values(array_unique(array_filter([
+                (string) $request->payment_reference,
+                (string) $payment->order_id,
+                (string) $payment->gateway_reference,
+            ], static fn (string $reference): bool => $reference !== '')));
+        }
+
+        if ($plan->price_mmk > 0) {
+            $existingPaymentActivation = SellerSubscription::with('plan')
+                ->where('user_id', $seller->id)
+                ->where('payment_method', $request->payment_method)
+                ->whereIn('payment_reference', $paymentReferences)
+                ->where('status', '!=', 'pending_payment')
+                ->latest('id')
+                ->first();
+
+            if ($existingPaymentActivation?->status === 'active' && $existingPaymentActivation->plan_id === $plan->id) {
+                return response()->json([
+                    'success' => true,
+                    'message' => "Your {$plan->name} plan is active.",
+                    'data' => $this->formatSubscription($existingPaymentActivation),
+                ]);
+            }
+
+            if ($existingPaymentActivation) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This payment has already been applied and cannot be reused.',
+                    'error' => 'payment_already_used',
+                ], 409);
+            }
+
+            $existingPaymentRequest = SellerSubscription::where('user_id', $seller->id)
+                ->where('payment_method', $request->payment_method)
+                ->whereIn('payment_reference', $paymentReferences)
+                ->where('status', 'pending_payment')
+                ->latest('id')
+                ->first();
+
+            if ($existingPaymentRequest && $existingPaymentRequest->plan_id !== $plan->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This payment reference is linked to a different plan.',
+                    'error' => 'payment_reference_mismatch',
+                ], 409);
+            }
+        }
+
+        $current = $this->activeSubscription($seller->id);
+        $isProfessionalRenewal = $this->limits->isProfessionalRenewal($current, $plan);
+
+        if ($current && $current->plan_id === $plan->id && ! $isProfessionalRenewal) {
+            return response()->json([
+                'success' => false,
+                'message' => "You are already on the {$plan->name} plan.",
+                'error'   => 'already_on_plan',
+            ], 422);
+        }
+
+        if ($current && (float) $current->plan?->price_mmk > 0 && ! $isProfessionalRenewal) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Your current paid plan remains active until it expires. You can select another plan after expiry.',
+                'error'   => 'active_plan_change_unavailable',
+            ], 422);
         }
 
         if ($plan->product_limit !== -1) {
@@ -417,32 +463,151 @@ class SubscriptionController extends Controller
         DB::beginTransaction();
         try {
             if ($plan->price_mmk > 0) {
-                SellerSubscription::where('user_id', $seller->id)
+                User::whereKey($seller->id)->lockForUpdate()->firstOrFail();
+
+                $payment = SubscriptionPayment::whereKey($payment->id)
+                    ->where('user_id', $seller->id)
+                    ->where('plan_id', $plan->id)
+                    ->where('payment_method', $request->payment_method)
+                    ->where('status', 'paid')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $payment || abs((float) $payment->amount_mmk - (float) $plan->price_mmk) > 1) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'The payment could not be verified for this plan and account.',
+                        'error' => 'payment_not_confirmed',
+                    ], 422);
+                }
+
+                $existingPaymentActivation = SellerSubscription::with('plan')
+                    ->where('user_id', $seller->id)
+                    ->where('payment_method', $request->payment_method)
+                    ->whereIn('payment_reference', $paymentReferences)
+                    ->where('status', '!=', 'pending_payment')
+                    ->lockForUpdate()
+                    ->latest('id')
+                    ->first();
+
+                if ($existingPaymentActivation?->status === 'active' && $existingPaymentActivation->plan_id === $plan->id) {
+                    DB::commit();
+
+                    return response()->json([
+                        'success' => true,
+                        'message' => "Your {$plan->name} plan is active.",
+                        'data' => $this->formatSubscription($existingPaymentActivation),
+                    ]);
+                }
+
+                if ($existingPaymentActivation) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'This payment has already been applied and cannot be reused.',
+                        'error' => 'payment_already_used',
+                    ], 409);
+                }
+
+                $current = $this->activeSubscription($seller->id);
+                $isProfessionalRenewal = $this->limits->isProfessionalRenewal($current, $plan);
+
+                if ($current && $current->plan_id === $plan->id && ! $isProfessionalRenewal) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => "You are already on the {$plan->name} plan.",
+                        'error' => 'already_on_plan',
+                    ], 422);
+                }
+
+                if ($current && (float) $current->plan?->price_mmk > 0 && ! $isProfessionalRenewal) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Your current paid plan remains active until it expires. You can select another plan after expiry.',
+                        'error' => 'active_plan_change_unavailable',
+                    ], 422);
+                }
+
+                $existingRequest = SellerSubscription::where('user_id', $seller->id)
+                    ->where('payment_method', $request->payment_method)
+                    ->whereIn('payment_reference', $paymentReferences)
                     ->where('status', 'pending_payment')
+                    ->lockForUpdate()
+                    ->latest('id')
+                    ->first();
+
+                if ($existingRequest && $existingRequest->plan_id !== $plan->id) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'This payment reference is linked to a different plan.',
+                        'error' => 'payment_reference_mismatch',
+                    ], 409);
+                }
+
+                $otherPendingRequests = SellerSubscription::where('user_id', $seller->id)
+                    ->where('status', 'pending_payment');
+                if ($existingRequest) {
+                    $otherPendingRequests->where('id', '!=', $existingRequest->id);
+                }
+                $otherPendingRequests->update(['status' => 'cancelled']);
+
+                SellerSubscription::where('user_id', $seller->id)
+                    ->where('status', 'active')
                     ->update(['status' => 'cancelled']);
 
-                $subscription = SellerSubscription::create([
-                    'user_id'           => $seller->id,
-                    'plan_id'           => $plan->id,
-                    'status'            => 'pending_payment',
-                    'starts_at'         => Carbon::today(),
-                    'ends_at'           => null,
-                    'next_billing_at'   => null,
-                    'amount_paid_mmk'   => $plan->price_mmk,
+                $startsAt = Carbon::today();
+                $endsAt = $startsAt->copy()->addMonth();
+                $subscriptionData = [
+                    'status' => 'active',
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
+                    'next_billing_at' => $endsAt->copy(),
+                    'amount_paid_mmk' => $plan->price_mmk,
                     'payment_reference' => $request->payment_reference,
-                    'payment_method'    => $request->payment_method,
-                    'changed_by'        => $seller->id,
-                    'notes'             => 'Waiting for admin payment approval.',
-                ]);
+                    'payment_method' => $request->payment_method,
+                    'changed_by' => $seller->id,
+                    'notes' => 'Automatically activated after payment confirmation.',
+                ];
 
+                if ($existingRequest) {
+                    $existingRequest->update($subscriptionData);
+                    $subscription = $existingRequest;
+                } else {
+                    $subscription = SellerSubscription::create(array_merge(
+                        $subscriptionData,
+                        [
+                            'user_id' => $seller->id,
+                            'plan_id' => $plan->id,
+                        ],
+                    ));
+                }
+
+                $subscription->load(['plan', 'user.sellerProfile']);
                 DB::commit();
 
-                $this->notifyAdmins(new SubscriptionRequestSubmitted($subscription->load(['plan', 'user.sellerProfile'])));
+                $this->notifyAdmins(new SubscriptionAutoActivated($subscription));
+                try {
+                    $subscription->user?->notify(new SubscriptionApproved($subscription));
+                } catch (\Throwable $e) {
+                    Log::warning('Automatic subscription activation notification failed: ' . $e->getMessage(), [
+                        'subscription_id' => $subscription->id,
+                        'user_id' => $subscription->user_id,
+                    ]);
+                }
 
                 return response()->json([
                     'success' => true,
-                    'message' => "Your {$plan->name} plan request was submitted. The plan will activate after admin approval.",
-                    'data'    => $this->formatSubscription($subscription->load('plan')),
+                    'message' => "Your {$plan->name} plan is active.",
+                    'data'    => $this->formatSubscription($subscription),
                 ]);
             }
 

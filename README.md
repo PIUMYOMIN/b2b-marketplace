@@ -36,6 +36,10 @@ Primary folders:
 - `database/seeders/` - initial/reference data
 - `config/` - environment-driven settings
 
+The seller paid-plan activation flow, including its former admin-approval
+behavior and current automatic activation, is documented in
+[Seller Subscription Payment Flow](./docs/seller-subscription-payment-flow.md).
+
 ## 3) Environment configuration
 
 Create `.env` from `.env.example`.
