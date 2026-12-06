@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\AdminNotificationDispatcher;
 use App\Services\CommissionRateResolver;
 use App\Services\Payment\PaymentService;
 use App\Notifications\OrderPlaced;
 use App\Notifications\OrderDeliveredThankYou;
 use App\Notifications\OrderStatusChanged;
 use App\Notifications\DeliveryStatusUpdated;
+use App\Notifications\NewOrderForAdmin;
 use App\Notifications\NewOrderForSeller;
 use App\Models\User as UserModel;
 use App\Models\CodCommissionInvoice;
@@ -972,6 +974,14 @@ class OrderController extends Controller
                         now()->addMinutes(30)
                     );
                 }
+            }
+
+            $adminNotifications = app(AdminNotificationDispatcher::class);
+            foreach ($orders as $order) {
+                $adminNotifications->notifyAdmins(
+                    new NewOrderForAdmin($order),
+                    "Admin new-order notification failed for order {$order->id}."
+                );
             }
 
             return response()->json([

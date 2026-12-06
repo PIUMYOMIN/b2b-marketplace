@@ -16,12 +16,14 @@ use App\Models\RfqRecipient;
 use App\Models\SellerOrder;
 use App\Models\SellerProfile;
 use App\Models\User;
+use App\Notifications\NewOrderForAdmin;
 use App\Notifications\NewOrderForSeller;
 use App\Notifications\OrderPlaced;
 use App\Notifications\RfqCreated;
 use App\Notifications\RfqQuoteAccepted;
 use App\Notifications\RfqQuoteReceived;
 use App\Notifications\RfqQuoteRejected;
+use App\Services\AdminNotificationDispatcher;
 use App\Services\CommissionRateResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -487,6 +489,11 @@ class RfqController extends Controller
         } catch (\Exception $e) {
             Log::warning("NewOrderForSeller (RFQ) notification failed for seller {$quote->seller_id}: " . $e->getMessage());
         }
+
+        app(AdminNotificationDispatcher::class)->notifyAdmins(
+            new NewOrderForAdmin($order),
+            "Admin new-order notification failed for RFQ order {$order->id}."
+        );
 
         // Auto-rejected sellers (silent — database only)
         $rfq->quotes()
