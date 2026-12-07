@@ -336,8 +336,9 @@ class SellerController extends Controller
      */
     private function getQuickStats($sellerId)
     {
-        $startDate = Carbon::now()->subDays(30);
-        $endDate = Carbon::now();
+        $startDate = Carbon::now()->subDays(30)->format('Y-m-d');
+        $endDate = Carbon::now()->format('Y-m-d');
+        $dateRange = [$startDate . ' 00:00:00', $endDate . ' 23:59:59'];
 
         // Total products
         $totalProducts = Product::where('seller_id', $sellerId)->count();
@@ -348,7 +349,9 @@ class SellerController extends Controller
         // Sales data
         $salesData = DB::table('orders')
             ->where('seller_id', $sellerId)
-            ->whereBetween('created_at', [$startDate, $endDate])
+            ->whereNull('deleted_at')
+            ->whereNotIn('status', [Order::STATUS_CANCELLED, Order::STATUS_REFUNDED])
+            ->whereBetween('created_at', $dateRange)
             ->select(
                 DB::raw('COUNT(*) as total_orders'),
                 DB::raw('SUM(total_amount) as total_revenue'),
@@ -356,11 +359,15 @@ class SellerController extends Controller
             )
             ->first();
 
-        // Pending orders
-        $pendingOrders = DB::table('orders')
+        // Keep status counts in the same date window as the sales summary.
+        $ordersByStatus = DB::table('orders')
             ->where('seller_id', $sellerId)
-            ->where('status', 'pending')
-            ->count();
+            ->whereNull('deleted_at')
+            ->whereBetween('created_at', $dateRange)
+            ->select('status', DB::raw('COUNT(*) as count'))
+            ->groupBy('status')
+            ->get()
+            ->pluck('count', 'status');
 
         // Total customers (unique buyers)
         $totalCustomers = DB::table('orders')
@@ -374,7 +381,9 @@ class SellerController extends Controller
             'total_orders' => $salesData->total_orders ?? 0,
             'total_revenue' => $salesData->total_revenue ?? 0,
             'average_order_value' => $salesData->average_order_value ?? 0,
-            'pending_orders' => $pendingOrders,
+            'orders_by_status' => $ordersByStatus->toArray(),
+            'pending_orders' => (int) $ordersByStatus->get(Order::STATUS_PENDING, 0),
+            'delivered_orders' => (int) $ordersByStatus->get(Order::STATUS_DELIVERED, 0),
             'total_customers' => $totalCustomers
         ];
     }

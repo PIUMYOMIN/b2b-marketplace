@@ -159,6 +159,7 @@ class OrderController extends Controller
                     'buyer:id,name,email,phone',
                     'seller:id,name,email,phone',
                     'seller.sellerProfile:id,user_id,store_name,store_slug,store_logo',
+                    'commission.rule',
                 ])
                 ->orderBy('created_at', 'desc')
                 ->get();
@@ -169,7 +170,10 @@ class OrderController extends Controller
             ], 403);
         }
 
-        $orders = $orders->map(fn (Order $order) => $this->formatOrderForList($order, $baseUrl));
+        $isAdmin = $this->isAdmin($user);
+        $orders = $orders->map(
+            fn (Order $order) => $this->formatOrderForList($order, $baseUrl, $isAdmin)
+        );
 
         return response()->json([
             'success' => true,
@@ -177,11 +181,11 @@ class OrderController extends Controller
         ], 200, [], JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
-    private function formatOrderForList(Order $order, string $baseUrl): array
+    private function formatOrderForList(Order $order, string $baseUrl, bool $includeCommissionRule = false): array
     {
         $storeName = $order->seller?->sellerProfile?->store_name ?? $order->seller?->name;
 
-        return [
+        $data = [
             'id' => $order->id,
             'order_number' => $this->jsonSafeString($order->order_number),
             'buyer_id' => $order->buyer_id,
@@ -221,6 +225,25 @@ class OrderController extends Controller
             'items' => $order->items->map(fn (OrderItem $item) => $this->formatOrderItemForList($item, $baseUrl))->values(),
             'delivery' => $this->formatDeliveryForList($order->delivery),
         ];
+
+        if ($includeCommissionRule) {
+            $commission = $order->commission;
+            $rule = $commission?->rule;
+
+            if ($rule) {
+                $data['commission_rule'] = [
+                    'type' => $rule->type,
+                    'reference_id' => $rule->reference_id,
+                    'reference_label' => $this->jsonSafeString($rule->reference_label),
+                ];
+            } elseif (preg_match('/\(rule:\s*fallback\)/i', $commission?->notes ?? '')) {
+                $data['commission_rule'] = ['type' => 'fallback'];
+            } else {
+                $data['commission_rule'] = null;
+            }
+        }
+
+        return $data;
     }
 
     /**
