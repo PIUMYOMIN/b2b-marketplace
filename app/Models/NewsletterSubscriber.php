@@ -44,6 +44,27 @@ class NewsletterSubscriber extends Model
         return Str::random(64);
     }
 
+    /** Stable unsubscribe token. Does not confirm a newsletter opt-in. */
+    public static function ensureUnsubscribeToken(string $email, ?string $name = null, ?int $userId = null): string
+    {
+        $email = strtolower(trim($email));
+        $subscriber = static::firstOrNew(['email' => $email]);
+
+        if (!$subscriber->unsubscribe_token) {
+            $subscriber->unsubscribe_token = static::generateToken();
+        }
+        if (!$subscriber->exists) {
+            $subscriber->name = $name;
+            $subscriber->user_id = $userId;
+            $subscriber->source = 'account';
+        }
+        if ($subscriber->isDirty()) {
+            $subscriber->save();
+        }
+
+        return $subscriber->unsubscribe_token;
+    }
+
     /** Scope: confirmed and not unsubscribed */
     public function scopeActive($query)
     {

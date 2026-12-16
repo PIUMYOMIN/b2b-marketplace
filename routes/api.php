@@ -94,7 +94,7 @@ Route::group([
     // Newsletter (public)
     Route::post('/newsletter/subscribe', [NewsletterController::class, 'subscribe'])->middleware('throttle:5,1');
     Route::get('/newsletter/confirm', [NewsletterController::class, 'confirm']);
-    Route::get('/newsletter/unsubscribe', [NewsletterController::class, 'unsubscribe']);
+    Route::match(['get', 'post'], '/newsletter/unsubscribe', [NewsletterController::class, 'unsubscribe']);
 
     // Referral validation (public for register page)
     Route::post('/referral/validate', [ReferralController::class, 'validate']);

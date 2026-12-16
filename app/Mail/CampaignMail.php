@@ -27,11 +27,11 @@ class CampaignMail extends Mailable
             ]);
 
         if ($this->token) {
-            $unsubscribeUrl = config('app.frontend_url') . '/unsubscribe?token=' . urlencode($this->token);
+            $apiUrl = rtrim(config('app.url'), '/') . '/api/newsletter/unsubscribe?token=' . urlencode($this->token);
 
-            $mail->withSymfonyMessage(function ($message) use ($unsubscribeUrl): void {
+            $mail->withSymfonyMessage(function ($message) use ($apiUrl): void {
                 $headers = $message->getHeaders();
-                $headers->addTextHeader('List-Unsubscribe', '<' . $unsubscribeUrl . '>');
+                $headers->addTextHeader('List-Unsubscribe', '<' . $apiUrl . '>');
                 $headers->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
                 $headers->addTextHeader('Precedence', 'bulk');
             });

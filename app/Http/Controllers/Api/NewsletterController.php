@@ -61,14 +61,29 @@ class NewsletterController extends Controller
         return response()->json(['success' => true, 'message' => __('messages.newsletter.confirmed')]);
     }
 
-    /** GET /newsletter/unsubscribe?token= */
+    /** GET or POST /newsletter/unsubscribe?token= */
     public function unsubscribe(Request $request)
     {
-        $sub = NewsletterSubscriber::where('unsubscribe_token', $request->token)->first();
+        $token = (string) $request->query('token', $request->input('token', ''));
+        if ($token === '') {
+            return response()->json(['success' => false, 'message' => 'Invalid unsubscribe link.'], 404);
+        }
+
+        $sub = NewsletterSubscriber::where('unsubscribe_token', $token)->first();
         if (!$sub) {
             return response()->json(['success' => false, 'message' => 'Invalid unsubscribe link.'], 404);
         }
+
         $sub->update(['unsubscribed_at' => now()]);
+
+        $user = User::whereRaw('LOWER(email) = ?', [strtolower($sub->email)])->first();
+        if ($user) {
+            $prefs = $user->notification_preferences ?? [];
+            $prefs['newsletter'] = false;
+            $prefs['promotional_emails'] = false;
+            $user->update(['notification_preferences' => $prefs]);
+        }
+
         return response()->json(['success' => true, 'message' => __('messages.newsletter.unsubscribed')]);
     }
 
@@ -198,29 +213,73 @@ class NewsletterController extends Controller
             'newsletter_subscribers' =>
                 NewsletterSubscriber::active()->get(['email','name','unsubscribe_token']),
 
-            'all_buyers' =>
-            User::where('type', 'buyer')->where('is_active', true)
-                ->when($filter['city'] ?? null, fn($q, $city) => $q->where('city', $city))
-                ->get(['email', 'name'])->map(fn($u) => (object)['email' => $u->email, 'name' => $u->name, 'unsubscribe_token' => null]),
+            'all_buyers' => $this->mapUserRecipients(
+                User::where('type', 'buyer')->where('is_active', true)
+                    ->when($filter['city'] ?? null, fn($q, $city) => $q->where('city', $city))
+                    ->get(['id', 'email', 'name', 'notification_preferences'])
+            ),
 
-            'all_sellers' =>
-                User::where('type','seller')->where('is_active',true)
-                    ->get(['email','name'])->map(fn($u) => (object)['email'=>$u->email,'name'=>$u->name,'unsubscribe_token'=>null]),
+            'all_sellers' => $this->mapUserRecipients(
+                User::where('type', 'seller')->where('is_active', true)
+                    ->get(['id', 'email', 'name', 'notification_preferences'])
+            ),
 
-            'buyers_by_city' =>
-                User::where('type','buyer')->where('city', $filter['city'] ?? '')->where('is_active',true)
-                    ->get(['email','name'])->map(fn($u) => (object)['email'=>$u->email,'name'=>$u->name,'unsubscribe_token'=>null]),
+            'buyers_by_city' => $this->mapUserRecipients(
+                User::where('type', 'buyer')->where('city', $filter['city'] ?? '')->where('is_active', true)
+                    ->get(['id', 'email', 'name', 'notification_preferences'])
+            ),
 
-            'sellers_by_tier' =>
-                User::where('type','seller')->where('is_active',true)
+            'sellers_by_tier' => $this->mapUserRecipients(
+                User::where('type', 'seller')->where('is_active', true)
                     ->whereHas('sellerProfile', fn($q) => $q->where('seller_tier', $filter['tier'] ?? 'gold'))
-                    ->get(['email','name'])->map(fn($u) => (object)['email'=>$u->email,'name'=>$u->name,'unsubscribe_token'=>null]),
+                    ->get(['id', 'email', 'name', 'notification_preferences'])
+            ),
 
-            'custom_ids' =>
-                User::whereIn('id', $filter['ids'] ?? [])->get(['email','name'])
-                    ->map(fn($u) => (object)['email'=>$u->email,'name'=>$u->name,'unsubscribe_token'=>null]),
+            'custom_ids' => $this->mapUserRecipients(
+                User::whereIn('id', $filter['ids'] ?? [])
+                    ->get(['id', 'email', 'name', 'notification_preferences'])
+            ),
 
             default => collect(),
         };
+    }
+
+    private function mapUserRecipients($users)
+    {
+        $emails = $users->pluck('email')->map(fn ($email) => strtolower((string) $email))->filter()->unique();
+        $blocked = NewsletterSubscriber::query()
+            ->whereIn('email', $emails)
+            ->whereNotNull('unsubscribed_at')
+            ->pluck('email')
+            ->map(fn ($email) => strtolower($email))
+            ->flip();
+
+        return $users
+            ->filter(function ($user) use ($blocked) {
+                $email = strtolower((string) $user->email);
+                if ($email === '' || isset($blocked[$email])) {
+                    return false;
+                }
+
+                $prefs = $user->notification_preferences ?? [];
+                if (array_key_exists('promotional_emails', $prefs) && $prefs['promotional_emails'] === false) {
+                    return false;
+                }
+                if (array_key_exists('newsletter', $prefs) && $prefs['newsletter'] === false) {
+                    return false;
+                }
+
+                return true;
+            })
+            ->map(fn ($user) => (object) [
+                'email' => $user->email,
+                'name' => $user->name,
+                'unsubscribe_token' => NewsletterSubscriber::ensureUnsubscribeToken(
+                    $user->email,
+                    $user->name,
+                    $user->id,
+                ),
+            ])
+            ->values();
     }
 }

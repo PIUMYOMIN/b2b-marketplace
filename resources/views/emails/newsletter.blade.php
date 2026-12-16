@@ -4,4 +4,5 @@
     <p class="greeting">{{ $campaign->subject }}</p>
     {!! $campaign->body_html !!}
 @endsection
-@section('unsubscribe_url'){{ config('app.frontend_url') }}/unsubscribe?token={{ $token }}@endsection
+@section('unsubscribe_url')@if(!empty($token)){{ config('app.frontend_url') }}/unsubscribe?token={{ $token }}@endif
+@endsection
