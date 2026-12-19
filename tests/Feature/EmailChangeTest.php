@@ -112,6 +112,13 @@ class EmailChangeTest extends TestCase
             VerifyEmailChange::class,
             function (VerifyEmailChange $notification, array $channels, $notifiable) use (&$code): bool {
                 $code = $notification->code;
+                $mail = $notification->toMail($notifiable);
+                $html = view($mail->view, $mail->viewData)->render();
+
+                $this->assertSame('emails.email-change-confirmation', $mail->view);
+                $this->assertSame($code, $mail->viewData['code']);
+                $this->assertStringContainsString($code, $html);
+                $this->assertStringContainsString("Myanmar's Trusted B2B Marketplace", $html);
 
                 return $notifiable->routes['mail'] === 'new@example.com';
             }

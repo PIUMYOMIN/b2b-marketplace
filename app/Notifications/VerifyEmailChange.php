@@ -26,10 +26,10 @@ class VerifyEmailChange extends Notification
         return MailIdentity::applyToMailMessage(
             (new MailMessage)
                 ->subject('Confirm your new Pyonea email address')
-                ->greeting('Hello '.$this->userName.',')
-                ->line('Use this verification code to confirm your new email address:')
-                ->line($this->code)
-                ->line('This code expires in 15 minutes. If you did not request this change, you can ignore this email.'),
+                ->view('emails.email-change-confirmation', [
+                    'userName' => $this->userName,
+                    'code' => $this->code,
+                ]),
             'transactional'
         );
     }
