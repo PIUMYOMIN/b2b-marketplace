@@ -13,6 +13,10 @@ class UserResource extends JsonResource
             'user_id' => $this->user_id,  // FIX: was $this->type (returned role string instead of ID)
             'name' => $this->name,
             'email' => $this->email,
+            'pending_email' => $this->when(
+                $request->user()?->is($this->resource),
+                $this->pending_email
+            ),
             'phone' => $this->phone,
             'type' => $this->type,
             'status' => $this->status,

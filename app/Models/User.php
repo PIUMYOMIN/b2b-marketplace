@@ -38,6 +38,9 @@ class User extends Authenticatable implements MustVerifyEmail
         // Email verification code (OTP)
         'verification_code',
         'verification_code_expires_at',
+        'pending_email',
+        'email_change_code_hash',
+        'email_change_code_expires_at',
         // Social / OAuth
         'social_id',
         'social_provider',
@@ -56,12 +59,16 @@ class User extends Authenticatable implements MustVerifyEmail
         'remember_token',
         'verification_code',
         'verification_code_expires_at',
+        'pending_email',
+        'email_change_code_hash',
+        'email_change_code_expires_at',
     ];
 
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
+            'email_change_code_expires_at' => 'datetime',
             'deletion_requested_at' => 'datetime',
             'date_of_birth' => 'date',
             'is_active' => 'boolean',

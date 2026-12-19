@@ -199,24 +199,55 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
+        $request->merge([
+            'identifier' => $request->input('identifier', $request->input('phone')),
+        ]);
+
         $request->validate([
-            'phone' => ['required', 'regex:/^(\+?95[0-9]|09|9)\d{6,9}$/'],
+            'identifier' => [
+                'required',
+                'string',
+                'max:255',
+                function ($attribute, $value, $fail): void {
+                    if (!is_string($value)) {
+                        return;
+                    }
+
+                    $value = trim($value);
+                    if (
+                        filter_var($value, FILTER_VALIDATE_EMAIL)
+                        || preg_match('/^(\+?95[0-9]|09|9)\d{6,9}$/', $value)
+                    ) {
+                        return;
+                    }
+
+                    $fail('Enter a valid email address or Myanmar phone number.');
+                },
+            ],
             'password' => 'required',
             'remember' => 'nullable|boolean',
             'recaptcha_token' => $this->recaptchaRules($request),
             'ref_code' => 'nullable|string|max:12',
         ]);
 
-        $phone = $this->normalizeMyanmarPhone($request->phone);
+        $identifier = trim($request->string('identifier')->toString());
 
-        if (!$this->isValidMyanmarPhone($phone)) {
-            return response()->json([
-                'success' => false,
-                'message' => __('messages.auth.invalid_phone')
-            ], 422);
+        if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
+            $user = User::withTrashed()
+                ->whereRaw('LOWER(email) = ?', [strtolower($identifier)])
+                ->first();
+        } else {
+            $phone = $this->normalizeMyanmarPhone($identifier);
+
+            if (!$this->isValidMyanmarPhone($phone)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => __('messages.auth.invalid_phone')
+                ], 422);
+            }
+
+            $user = User::withTrashed()->where('phone', $phone)->first();
         }
-
-        $user = User::withTrashed()->where('phone', $phone)->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
             return $this->authFailureResponse(
@@ -1039,8 +1070,11 @@ class AuthController extends Controller
     {
         $user->load('roles');
 
+        $userData = (new UserResource($user))->resolve(request());
+        $userData['pending_email'] = $user->pending_email;
+
         $payload = [
-            'user' => new UserResource($user),
+            'user' => $userData,
             'token' => $token,
         ];
 

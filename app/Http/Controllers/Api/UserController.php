@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Notifications\VerifyEmailChange;
 use App\Services\UserAccountDeletionService;
 use Illuminate\Http\Request;
 use Spatie\Permission\Models\Role;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use App\Http\Resources\UserResource;
 use Illuminate\Validation\Rules;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 
@@ -142,7 +144,7 @@ class UserController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => new UserResource($user->load('roles'))
+            'data' => new UserResource($user->load('roles')),
         ]);
     }
 
@@ -296,7 +298,18 @@ class UserController extends Controller
 
         $validated = $request->validate([
             'name' => 'sometimes|string|max:255',
-            'email' => 'sometimes|string|email|max:255|unique:users,email,' . $user->id,
+            'email' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'email',
+                'max:255',
+                function ($attribute, $value, $fail) use ($user) {
+                    if (strcasecmp((string) $value, (string) $user->email) !== 0) {
+                        $fail('Use email verification to change your email address.');
+                    }
+                },
+            ],
             'phone' => 'sometimes|string|unique:users,phone,' . $user->id,
             'address' => 'nullable|string',
             'city' => 'nullable|string',
@@ -309,6 +322,8 @@ class UserController extends Controller
             'profile_photo' => 'nullable|string|max:500',
         ]);
 
+        unset($validated['email']);
+
         return DB::transaction(function () use ($validated, $user) {
             $user->update($validated);
 
@@ -316,6 +331,117 @@ class UserController extends Controller
                 'success' => true,
                 'data' => new UserResource($user->fresh()->load('roles')),
                 'message' => 'Profile updated successfully',
+            ]);
+        });
+    }
+
+    /**
+     * Send a verification code to a proposed replacement email address.
+     */
+    public function requestEmailChange(Request $request)
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                function ($attribute, $value, $fail) use ($user) {
+                    $email = strtolower(trim((string) $value));
+
+                    if (strcasecmp($email, (string) $user->email) === 0) {
+                        $fail('Enter a different email address.');
+                        return;
+                    }
+
+                    $emailInUse = User::withTrashed()
+                        ->where(function ($query) use ($email) {
+                            $query->whereRaw('LOWER(email) = ?', [$email])
+                                ->orWhereRaw('LOWER(pending_email) = ?', [$email]);
+                        })
+                        ->where('id', '<>', $user->id)
+                        ->exists();
+
+                    if ($emailInUse) {
+                        $fail('This email address is already in use.');
+                    }
+                },
+            ],
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        $user->forceFill([
+            'pending_email' => $email,
+            'email_change_code_hash' => Hash::make($code),
+            'email_change_code_expires_at' => now()->addMinutes(15),
+        ])->save();
+
+        Notification::route('mail', $email)
+            ->notify(new VerifyEmailChange($user->name, $code));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'A verification code has been sent to the new email address.',
+        ]);
+    }
+
+    /**
+     * Verify the new address, update the account email, and leave the password unchanged.
+     */
+    public function confirmEmailChange(Request $request)
+    {
+        $validated = $request->validate([
+            'code' => 'required|digits:6',
+        ]);
+        $user = $request->user();
+
+        return DB::transaction(function () use ($user, $validated) {
+            $user = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $pendingEmail = $user->pending_email;
+            $codeExpiresAt = $user->email_change_code_expires_at;
+
+            if (
+                !$pendingEmail
+                || !$codeExpiresAt
+                || now()->greaterThanOrEqualTo($codeExpiresAt)
+                || !$user->email_change_code_hash
+                || !Hash::check($validated['code'], $user->email_change_code_hash)
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Invalid or expired code. Please request a new one.',
+                ], 422);
+            }
+
+            $emailInUse = User::withTrashed()
+                ->whereRaw('LOWER(email) = ?', [strtolower($pendingEmail)])
+                ->where('id', '<>', $user->id)
+                ->exists();
+
+            if ($emailInUse) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This email address is already in use.',
+                ], 422);
+            }
+
+            $user->forceFill([
+                'email' => $pendingEmail,
+                'email_verified_at' => now(),
+                'pending_email' => null,
+                'email_change_code_hash' => null,
+                'email_change_code_expires_at' => null,
+            ])->save();
+
+            $user->load('roles');
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Email address updated successfully.',
+                'data' => new UserResource($user),
             ]);
         });
     }

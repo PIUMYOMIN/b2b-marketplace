@@ -710,6 +710,8 @@ Route::group([
             Route::prefix('profile')->group(function () {
                 Route::get('/', [UserController::class, 'showProfile']);
                 Route::put('/', [UserController::class, 'updateProfile']);
+                Route::post('/email-change', [UserController::class, 'requestEmailChange'])->middleware('throttle:5,1');
+                Route::post('/email-change/confirm', [UserController::class, 'confirmEmailChange'])->middleware('throttle:10,1');
                 Route::put('/password', [UserController::class, 'changePassword']);
                 Route::delete('/', [UserController::class, 'destroyProfile']);
                 Route::post('/cancel-deletion', [UserController::class, 'cancelAccountDeletion']);
