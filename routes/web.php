@@ -1,9 +1,10 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\FrontendController;
+use App\Http\Controllers\GoogleMerchantFeedController;
 use App\Http\Controllers\ImageThumbnailController;
 use App\Http\Controllers\SitemapController;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -13,6 +14,8 @@ use App\Http\Controllers\SitemapController;
 
 // Dynamic sitemap — must be defined BEFORE the catch-all SPA route
 Route::get('/sitemap.xml', [SitemapController::class, 'index']);
+Route::get('/feeds/google-merchant.xml', GoogleMerchantFeedController::class)
+    ->name('feeds.google-merchant');
 
 // On-demand image thumbnails — only hit when the cached file doesn't exist
 // yet (Apache serves existing files under public/storage directly).
