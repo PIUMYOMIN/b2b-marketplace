@@ -2501,7 +2501,7 @@ class SellerController extends Controller
 
             $validator = Validator::make($request->all(), [
                 'document_type' => ['required', 'string', 'in:' . implode(',', $allowedTypes)],
-                'document' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120'
+                'document' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:5120'
             ]);
 
             if ($validator->fails()) {
@@ -2633,14 +2633,16 @@ class SellerController extends Controller
             'pdf' => 'application/pdf',
             'jpg' => 'image/jpeg',
             'jpeg' => 'image/jpeg',
-            'png' => 'image/png'
+            'png' => 'image/png',
+            'webp' => 'image/webp'
         ];
 
         $mimeType = $file->getMimeType();
         $extension = strtolower($file->getClientOriginalExtension());
+        $expectedMimeType = $allowedMimes[$extension] ?? null;
 
-        if (!in_array($mimeType, $allowedMimes) || !array_key_exists($extension, $allowedMimes)) {
-            return 'Invalid file type. Only PDF, JPG, JPEG, PNG files are allowed.';
+        if ($mimeType !== $expectedMimeType) {
+            return 'Invalid file type. Only PDF, JPG, JPEG, PNG, and WEBP files are allowed.';
         }
 
         // File size validation
