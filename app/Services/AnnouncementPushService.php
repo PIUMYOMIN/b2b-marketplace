@@ -110,24 +110,6 @@ class AnnouncementPushService
 
     private function resolveDeepLink(Announcement $announcement): string
     {
-        $candidate = trim((string) ($announcement->cta_url ?: $announcement->banner_link_url ?: ''));
-
-        if ($candidate === '') {
-            return '/';
-        }
-
-        if (str_starts_with($candidate, '/')) {
-            return $candidate;
-        }
-
-        $appHost = rtrim((string) config('app.frontend_url', 'https://pyonea.com'), '/');
-        if (str_starts_with($candidate, $appHost)) {
-            $path = parse_url($candidate, PHP_URL_PATH) ?: '/';
-            $query = parse_url($candidate, PHP_URL_QUERY);
-
-            return $query ? "{$path}?{$query}" : $path;
-        }
-
-        return $candidate;
+        return '/notices?id='.$announcement->id;
     }
 }
