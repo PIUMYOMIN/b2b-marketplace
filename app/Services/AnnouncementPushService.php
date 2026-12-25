@@ -25,12 +25,10 @@ class AnnouncementPushService
         }
 
         $audience = $announcement->target_audience ?? 'all';
-        if ($audience === 'guests') {
-            return ['sent' => 0, 'skipped' => true, 'reason' => 'guests_audience'];
-        }
-
         $userIds = $this->resolveAudienceUserIds($audience);
-        $tokens = $this->resolveTokens($userIds);
+        $includeGuests = $announcement->display_style === 'notification'
+            && ($audience === 'all' || $audience === 'guests');
+        $tokens = $this->resolveTokens($userIds, $includeGuests);
 
         if ($tokens->isEmpty()) {
             return ['sent' => 0, 'skipped' => true, 'reason' => 'no_tokens'];
@@ -68,6 +66,10 @@ class AnnouncementPushService
     /** @return Collection<int, int> */
     private function resolveAudienceUserIds(string $audience): Collection
     {
+        if ($audience === 'guests') {
+            return collect();
+        }
+
         $userQuery = User::query()->select('id', 'notification_preferences', 'type');
 
         if ($audience === 'buyers') {
@@ -83,14 +85,23 @@ class AnnouncementPushService
     }
 
     /** @return Collection<int, PushToken> */
-    private function resolveTokens(Collection $allowedUserIds): Collection
+    private function resolveTokens(Collection $allowedUserIds, bool $includeGuests): Collection
     {
-        if ($allowedUserIds->isEmpty()) {
+        if ($allowedUserIds->isEmpty() && !$includeGuests) {
             return collect();
         }
 
         return PushToken::query()
-            ->whereIn('user_id', $allowedUserIds)
+            ->where(function ($query) use ($allowedUserIds, $includeGuests) {
+                if ($allowedUserIds->isNotEmpty()) {
+                    $query->whereIn('user_id', $allowedUserIds);
+                }
+                if ($includeGuests) {
+                    $allowedUserIds->isNotEmpty()
+                        ? $query->orWhereNull('user_id')
+                        : $query->whereNull('user_id');
+                }
+            })
             ->where('provider', 'expo')
             ->where('token', 'like', 'ExponentPushToken[%')
             ->get();

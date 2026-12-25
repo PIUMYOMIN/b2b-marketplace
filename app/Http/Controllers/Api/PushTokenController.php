@@ -9,6 +9,39 @@ use Illuminate\Support\Facades\Log;
 
 class PushTokenController extends Controller
 {
+    /** POST /guest-push-tokens */
+    public function storeGuest(Request $request)
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string', 'max:512', 'regex:/^ExponentPushToken\\[.+\\]$/'],
+            'provider' => 'required|string|in:expo',
+            'platform' => 'required|string|in:ios,android',
+            'device_name' => 'nullable|string|max:255',
+            'installation_id' => 'required|uuid',
+        ]);
+
+        PushToken::query()
+            ->whereNull('user_id')
+            ->where('installation_id', $validated['installation_id'])
+            ->where('platform', $validated['platform'])
+            ->where('token', '!=', $validated['token'])
+            ->delete();
+
+        PushToken::updateOrCreate(
+            ['token' => $validated['token']],
+            [
+                'user_id' => null,
+                'installation_id' => $validated['installation_id'],
+                'provider' => $validated['provider'],
+                'platform' => $validated['platform'],
+                'device_name' => $validated['device_name'] ?? null,
+                'last_used_at' => now(),
+            ]
+        );
+
+        return response()->json(['success' => true, 'message' => 'Guest push token registered.']);
+    }
+
     /** POST /push-tokens */
     public function store(Request $request)
     {

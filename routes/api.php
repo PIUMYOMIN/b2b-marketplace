@@ -101,6 +101,7 @@ Route::group([
 
     // Announcements (public — visible to all visitors)
     Route::get('/announcements', [AnnouncementController::class, 'index']);
+    Route::post('/guest-push-tokens', [PushTokenController::class, 'storeGuest'])->middleware('throttle:10,1');
 
     // Active seller coupons for the storefront Local Deals page
     Route::get('/local-deals', [LocalDealController::class, 'index']);
@@ -754,9 +755,12 @@ Route::group([
             Route::get('/', [OrderController::class, 'index']);
             // Static paths MUST come BEFORE /{order} wildcard
             Route::get('/checkout-fees', [OrderController::class, 'checkoutFees'])->middleware('role:buyer|admin');
-            Route::post('/request-otp', [OrderController::class, 'requestOtp'])->middleware('role:buyer|admin');
-            Route::post('/verify-otp',  [OrderController::class, 'verifyOtp'])->middleware('role:buyer|admin');
-            Route::post('/', [OrderController::class, 'store'])->middleware(['role:buyer|admin', 'throttle:checkout']);
+            Route::post('/request-otp', [OrderController::class, 'requestOtp'])
+                ->middleware(['role:buyer|admin', 'buyer.email.verified']);
+            Route::post('/verify-otp', [OrderController::class, 'verifyOtp'])
+                ->middleware(['role:buyer|admin', 'buyer.email.verified']);
+            Route::post('/', [OrderController::class, 'store'])
+                ->middleware(['role:buyer|admin', 'buyer.email.verified', 'throttle:checkout']);
             Route::get('/{order}', [OrderController::class, 'show']);
             Route::post('/{order}/cancel', [OrderController::class, 'cancel']);
             Route::patch('/{order}/payment', [OrderController::class, 'updatePayment'])

@@ -72,6 +72,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'plan.product_limit' => \App\Http\Middleware\CheckPlanProductLimit::class,
             'plan.feature' => \App\Http\Middleware\CheckPlanFeature::class,
             'account.not_pending_deletion' => \App\Http\Middleware\EnsureAccountNotPendingDeletion::class,
+            'buyer.email.verified' => \App\Http\Middleware\EnsureBuyerEmailIsVerified::class,
         ]);
     })
     ->withSchedule(function (\Illuminate\Console\Scheduling\Schedule $schedule): void {

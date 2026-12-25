@@ -58,7 +58,7 @@ class AnnouncementController extends Controller
             'title'           => 'required|string|max:255',
             'content'         => 'nullable|string|max:2000',
             'type'            => 'required|in:announcement,promotion,newsletter,advertisement,sponsorship',
-            'display_style'   => 'nullable|in:popup_card,popup_banner,page_banner',
+            'display_style'   => 'nullable|in:popup_card,popup_banner,page_banner,notification',
             'banner_link_url' => $this->announcementLinkRules(),
             'banner_aspect_ratio' => 'nullable|in:16:9,4:3,3:1,1:1',
             'image'           => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:4096',
@@ -82,7 +82,8 @@ class AnnouncementController extends Controller
         }
 
         $data = $v->validated();
-        $sendPush = (bool) ($data['send_push'] ?? false);
+        $sendPush = (bool) ($data['send_push'] ?? false)
+            || ($data['display_style'] ?? null) === 'notification';
         unset($data['send_push']);
 
         if ($request->hasFile('image')) {
@@ -118,7 +119,7 @@ class AnnouncementController extends Controller
             'title'           => 'sometimes|required|string|max:255',
             'content'         => 'nullable|string|max:2000',
             'type'            => 'sometimes|in:announcement,promotion,newsletter,advertisement,sponsorship',
-            'display_style'   => 'nullable|in:popup_card,popup_banner,page_banner',
+            'display_style'   => 'nullable|in:popup_card,popup_banner,page_banner,notification',
             'banner_link_url' => $this->announcementLinkRules(),
             'banner_aspect_ratio' => 'nullable|in:16:9,4:3,3:1,1:1',
             'image'           => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:4096',
@@ -142,7 +143,9 @@ class AnnouncementController extends Controller
         }
 
         $data = $v->validated();
-        $sendPush = (bool) ($data['send_push'] ?? false);
+        $sendPush = (bool) ($data['send_push'] ?? false)
+            || (($data['display_style'] ?? null) === 'notification'
+                && $announcement->display_style !== 'notification');
         unset($data['send_push']);
 
         if ($request->hasFile('image')) {

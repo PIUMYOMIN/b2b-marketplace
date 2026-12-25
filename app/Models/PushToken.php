@@ -9,6 +9,7 @@ class PushToken extends Model
 {
     protected $fillable = [
         'user_id',
+        'installation_id',
         'token',
         'provider',
         'platform',
