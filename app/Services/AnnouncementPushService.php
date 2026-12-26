@@ -117,6 +117,6 @@ class AnnouncementPushService
 
     private function resolveDeepLink(Announcement $announcement): string
     {
-        return '/notifications?id='.$announcement->id;
+        return '/notices';
     }
 }
