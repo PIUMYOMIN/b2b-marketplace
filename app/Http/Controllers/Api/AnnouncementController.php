@@ -220,7 +220,7 @@ class AnnouncementController extends Controller
                 if (str_starts_with($value, '/')) {
                     // The published blog route is /blogs/{slug}; keep /blog/{slug}
                     // accepted for links created before the route was renamed.
-                    if (preg_match('#^/blogs?/([^/?#]+)#', $value, $matches)) {
+                    if (preg_match('~^/blogs?/([^/?#]+)~', $value, $matches)) {
                         $slug = urldecode($matches[1]);
                         $exists = BlogPost::query()->visible()->where('slug', $slug)->exists();
                         if (! $exists) {
