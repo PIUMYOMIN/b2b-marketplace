@@ -42,7 +42,7 @@ class AnnouncementPushService
             'data' => [
                 'type' => 'announcement',
                 'announcement_id' => (string) $announcement->id,
-                'url' => $this->resolveDeepLink($announcement),
+                'url' => $this->resolveDeepLink(),
             ],
         ];
 
@@ -115,7 +115,7 @@ class AnnouncementPushService
         );
     }
 
-    private function resolveDeepLink(Announcement $announcement): string
+    private function resolveDeepLink(): string
     {
         return '/notices';
     }
