@@ -98,8 +98,10 @@ class AnnouncementPushService
                 }
                 if ($includeGuests) {
                     $allowedUserIds->isNotEmpty()
-                        ? $query->orWhereNull('user_id')
-                        : $query->whereNull('user_id');
+                        ? $query->orWhere(fn ($guestQuery) => $guestQuery
+                            ->whereNull('user_id')
+                            ->whereNotNull('installation_id'))
+                        : $query->whereNull('user_id')->whereNotNull('installation_id');
                 }
             })
             ->where('provider', 'expo')

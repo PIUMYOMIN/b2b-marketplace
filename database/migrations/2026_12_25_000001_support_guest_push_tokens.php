@@ -12,7 +12,7 @@ return new class extends Migration
         Schema::table('push_tokens', function (Blueprint $table) {
             $table->dropForeign(['user_id']);
             $table->unsignedBigInteger('user_id')->nullable()->change();
-            $table->foreign('user_id')->references('id')->on('users')->nullOnDelete();
+            $table->foreign('user_id')->references('id')->on('users')->cascadeOnDelete();
             $table->uuid('installation_id')->nullable()->after('user_id');
             $table->index(['installation_id', 'provider']);
         });

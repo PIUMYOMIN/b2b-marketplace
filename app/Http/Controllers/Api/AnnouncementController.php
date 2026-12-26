@@ -218,11 +218,13 @@ class AnnouncementController extends Controller
                 }
 
                 if (str_starts_with($value, '/')) {
-                    if (preg_match('#^/blog/([^/?#]+)#', $value, $matches)) {
+                    // The published blog route is /blogs/{slug}; keep /blog/{slug}
+                    // accepted for links created before the route was renamed.
+                    if (preg_match('#^/blogs?/([^/?#]+)#', $value, $matches)) {
                         $slug = urldecode($matches[1]);
                         $exists = BlogPost::query()->visible()->where('slug', $slug)->exists();
                         if (! $exists) {
-                            $fail('That blog post is not published. Use a live /blog/{slug} path or another in-app link.');
+                            $fail('That blog post is not published. Use a live /blogs/{slug} path or another in-app link.');
                         }
                     }
 
@@ -230,7 +232,7 @@ class AnnouncementController extends Controller
                 }
 
                 if (! filter_var($value, FILTER_VALIDATE_URL)) {
-                    $fail('Use an in-app path like /blog/my-post or a full http(s) URL.');
+                    $fail('Use an in-app path like /blogs/my-post or a full http(s) URL.');
                 }
             },
         ];
