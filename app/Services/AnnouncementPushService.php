@@ -7,7 +7,6 @@ use App\Models\PushToken;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
 class AnnouncementPushService
 {
@@ -34,14 +33,9 @@ class AnnouncementPushService
             return ['sent' => 0, 'skipped' => true, 'reason' => 'no_tokens'];
         }
 
-        $body = Str::limit(trim(strip_tags((string) ($announcement->content ?: $announcement->title))), 120);
-        if ($body === '') {
-            $body = (string) $announcement->title;
-        }
-
         $message = [
             'title' => (string) $announcement->title,
-            'body' => $body,
+            'body' => '',
             'channelId' => 'announcements',
             'sound' => 'default',
             'priority' => 'default',
@@ -123,6 +117,6 @@ class AnnouncementPushService
 
     private function resolveDeepLink(Announcement $announcement): string
     {
-        return '/notices?id='.$announcement->id;
+        return '/notifications?id='.$announcement->id;
     }
 }
