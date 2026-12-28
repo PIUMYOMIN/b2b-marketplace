@@ -57,7 +57,7 @@ class SellerController extends Controller
     {
 // ✅ Handle "top sellers" case
         if ($request->boolean('top')) {
-            $topSellers = SellerProfile::with(['user', 'reviews'])
+            $topSellers = SellerProfile::with('user:id,name')
                 ->withAvg('reviews', 'rating')
                 ->withCount(['reviews', 'products'])
                 ->withCount([
@@ -104,7 +104,7 @@ class SellerController extends Controller
         $perPage = $request->input('per_page', 15);
 
         // Base query
-        $query = SellerProfile::with(['user', 'reviews'])
+        $query = SellerProfile::with('user:id,name')
             ->withAvg('reviews', 'rating')
             ->withCount('reviews', 'products');
         $this->applyPublicSellerVisibilityFilter(
@@ -235,15 +235,35 @@ class SellerController extends Controller
                     : url('storage/' . ltrim($path, '/')));
         }
 
+        $canAcceptOrders = $seller->canAcceptOrders();
+        if (! $canAcceptOrders) {
+            // Pending stores may appear in the public directory, but keep
+            // direct contact details and exact addresses private until approval.
+            foreach ([
+                'contact_email',
+                'contact_phone',
+                'website',
+                'social_facebook',
+                'social_twitter',
+                'social_instagram',
+                'social_linkedin',
+                'social_youtube',
+                'address',
+                'postal_code',
+            ] as $privateField) {
+                $sellerData[$privateField] = null;
+            }
+        }
+
         $sellerData['is_verified'] = $seller->isVerifiedForDisplay();
         $sellerData['trust_badge'] = $seller->trustBadge();
-        $sellerData['can_accept_orders'] = $seller->canAcceptOrders();
+        $sellerData['can_accept_orders'] = $canAcceptOrders;
 
         if ($seller->relationLoaded('user') && $seller->user) {
-            $sellerData['user'] = [
-                'id' => $seller->user->id,
-                'name' => $seller->user->name,
-            ];
+            $sellerData['user'] = ['id' => $seller->user->id];
+            if ($canAcceptOrders) {
+                $sellerData['user']['name'] = $seller->user->name;
+            }
         }
 
         return $sellerData;
