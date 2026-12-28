@@ -96,9 +96,11 @@ class CategoryController extends Controller
             ], 403);
         }
 
+        $this->normalizeCategoryNames($request);
+
         $validator = Validator::make($request->all(), [
-            'name_en' => 'required|string|max:255',
-            'name_mm' => 'nullable|string|max:255',
+            'name_en' => ['required', 'string', 'max:255', Rule::unique('categories', 'name_en')],
+            'name_mm' => ['nullable', 'string', 'max:255', Rule::unique('categories', 'name_mm')],
             'description_en' => 'nullable|string',
             'description_mm' => 'nullable|string',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:5120',
@@ -109,6 +111,9 @@ class CategoryController extends Controller
                 Rule::exists('categories', 'id')->whereNull('deleted_at')
             ],
             'is_active' => 'boolean'
+        ], [
+            'name_en.unique' => 'A category with this English name already exists.',
+            'name_mm.unique' => 'A category with this Myanmar name already exists.',
         ]);
 
         if ($validator->fails()) {
@@ -117,6 +122,9 @@ class CategoryController extends Controller
                 'errors' => $validator->errors()
             ], 422);
         }
+
+        $uploadedImagePath = null;
+        $categoryPersisted = false;
 
         try {
             $data = $request->only([
@@ -148,9 +156,11 @@ class CategoryController extends Controller
                     'default'
                 );
                 $data['image'] = $result['path'];
+                $uploadedImagePath = $result['path'];
             }
 
             $category = Category::create($data);
+            $categoryPersisted = true;
             $this->flushPublicCatalogCaches();
 
             return response()->json([
@@ -159,6 +169,9 @@ class CategoryController extends Controller
                 'message' => __('messages.categories.created')
             ], 201);
         } catch (\Exception $e) {
+            if ($uploadedImagePath && ! $categoryPersisted) {
+                Storage::disk('public')->delete($uploadedImagePath);
+            }
             \Log::error('Category creation failed: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
@@ -193,9 +206,11 @@ class CategoryController extends Controller
             ], 403);
         }
 
+        $this->normalizeCategoryNames($request);
+
         $validator = Validator::make($request->all(), [
-            'name_en' => 'sometimes|required|string|max:255',
-            'name_mm' => 'sometimes|nullable|string|max:255',
+            'name_en' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('categories', 'name_en')->ignore($category->id)],
+            'name_mm' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('categories', 'name_mm')->ignore($category->id)],
             'description_en' => 'sometimes|nullable|string',
             'description_mm' => 'sometimes|nullable|string',
             'image' => 'sometimes|nullable|image|mimes:jpg,jpeg,png,jpg,gif,webp|max:5120',
@@ -207,6 +222,9 @@ class CategoryController extends Controller
                 Rule::exists('categories', 'id')->whereNull('deleted_at')
             ],
             'is_active' => 'sometimes|boolean',
+        ], [
+            'name_en.unique' => 'A category with this English name already exists.',
+            'name_mm.unique' => 'A category with this Myanmar name already exists.',
         ]);
 
         if ($validator->fails()) {
@@ -541,9 +559,6 @@ class CategoryController extends Controller
             $query->where('id', '!=', $ignoreId);
         }
 
-        // Ignore soft deleted records
-        $query->whereNull('deleted_at');
-
         $existingSlugs = $query->pluck($column)->toArray();
 
         // If base slug not taken, return it
@@ -563,6 +578,26 @@ class CategoryController extends Controller
         $nextNumber = empty($numbers) ? 1 : max($numbers) + 1;
 
         return $baseSlug . '-' . $nextNumber;
+    }
+
+    private function normalizeCategoryNames(Request $request): void
+    {
+        $normalized = [];
+        foreach (['name_en', 'name_mm'] as $field) {
+            if (! $request->exists($field)) {
+                continue;
+            }
+
+            $value = $request->input($field);
+            if (is_string($value)) {
+                $value = trim($value);
+                $normalized[$field] = $value === '' ? null : $value;
+            }
+        }
+
+        if ($normalized !== []) {
+            $request->merge($normalized);
+        }
     }
 
     private function attachAdminCounts(Category $category): void

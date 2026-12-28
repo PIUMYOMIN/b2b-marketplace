@@ -162,8 +162,6 @@ class Category extends Model
             $query->where('id', '!=', $ignoreId);
         }
 
-        $query->whereNull('deleted_at');
-
         $existingSlugs = $query->pluck($column)->toArray();
 
         if (!in_array($baseSlug, $existingSlugs)) {
