@@ -21,6 +21,7 @@ use App\Models\Order;
 use App\Models\SellerOrder;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\PaymentSetting;
 use App\Models\OrderItem;
 use App\Models\Delivery;
 use App\Models\DeliveryUpdate;
@@ -406,6 +407,13 @@ class OrderController extends Controller
             'payment_method'               => 'required|in:kbz_pay,wave_pay,cb_pay,aya_pay,mmqr,cash_on_delivery',
         ]);
 
+        if (!in_array($request->payment_method, PaymentSetting::enabledMethods(), true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The selected payment method is not currently available.',
+            ], 422);
+        }
+
         // Quick stock check before bothering to send an email
         foreach ($request->items as $item) {
             $product = Product::findOrFail($item['product_id']);
@@ -617,6 +625,14 @@ class OrderController extends Controller
                 'coupon_id' => 'nullable|integer|exists:coupons,id',
                 'coupon_discount_amount' => 'nullable|numeric|min:0',
             ]);
+
+            if (!in_array($request->payment_method, PaymentSetting::enabledMethods(), true)) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'The selected payment method is not currently available.',
+                ], 422);
+            }
 
             // Get cart items or use provided items
             $cartItems = $request->items;

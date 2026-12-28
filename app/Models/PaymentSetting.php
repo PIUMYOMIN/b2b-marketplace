@@ -14,11 +14,7 @@ class PaymentSetting extends Model
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    /**
-     * Return an array of enabled payment method keys.
-     * cash_on_delivery is ALWAYS included regardless of the toggle,
-     * because it is the platform default and requires no gateway.
-     */
+    /** Return enabled payment method keys, falling back to COD if none are enabled. */
     public static function enabledMethods(): array
     {
         $enabled = static::where('enabled', true)
@@ -26,12 +22,7 @@ class PaymentSetting extends Model
             ->pluck('method')
             ->toArray();
 
-        // Guarantee COD is always present as a fallback.
-        if (!in_array('cash_on_delivery', $enabled, true)) {
-            $enabled[] = 'cash_on_delivery';
-        }
-
-        return $enabled;
+        return $enabled ?: ['cash_on_delivery'];
     }
 
     /**

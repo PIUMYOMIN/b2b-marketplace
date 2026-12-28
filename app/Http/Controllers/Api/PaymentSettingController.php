@@ -43,8 +43,7 @@ class PaymentSettingController extends Controller
      *
      * Body: { enabled: true|false }
      *
-     * Note: cash_on_delivery cannot be disabled — it is always kept enabled
-     * as the platform fallback.
+     * COD can be disabled while another method remains enabled.
      */
     public function adminToggle(Request $request, string $method): JsonResponse
     {
@@ -52,11 +51,27 @@ class PaymentSettingController extends Controller
 
         $setting = PaymentSetting::where('method', $method)->firstOrFail();
 
-        // COD is always kept enabled; silently ignore disable requests.
-        if ($method === 'cash_on_delivery' && !$request->boolean('enabled')) {
+        if (
+            $method === 'cash_on_delivery'
+            && $setting->enabled
+            && !$request->boolean('enabled')
+            && !PaymentSetting::where('enabled', true)->where('method', '!=', $method)->exists()
+        ) {
             return response()->json([
                 'success' => false,
-                'message' => 'Cash on Delivery cannot be disabled — it is the platform default payment method.',
+                'message' => 'Enable another payment method before turning off Cash on Delivery.',
+            ], 422);
+        }
+
+        if (
+            $method !== 'cash_on_delivery'
+            && $setting->enabled
+            && !$request->boolean('enabled')
+            && !PaymentSetting::where('enabled', true)->where('method', '!=', $method)->exists()
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'At least one payment method must remain enabled.',
             ], 422);
         }
 
@@ -81,18 +96,25 @@ class PaymentSettingController extends Controller
     {
         $request->validate([
             'methods'           => 'required|array',
-            'methods.*.method'  => 'required|string',
+            'methods.*.method'  => 'required|string|distinct|exists:payment_settings,method',
             'methods.*.enabled' => 'required|boolean',
         ]);
 
-        foreach ($request->input('methods') as $item) {
-            // Always keep COD enabled.
-            if ($item['method'] === 'cash_on_delivery') {
-                continue;
-            }
+        $requested = collect($request->input('methods'))
+            ->keyBy('method')
+            ->map(fn (array $item) => (bool) $item['enabled']);
+        $current = PaymentSetting::query()->pluck('enabled', 'method');
+        $next = $current->merge($requested);
 
-            PaymentSetting::where('method', $item['method'])
-                ->update(['enabled' => $item['enabled']]);
+        if (!$next->contains(true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'At least one payment method must remain enabled.',
+            ], 422);
+        }
+
+        foreach ($requested as $method => $enabled) {
+            PaymentSetting::where('method', $method)->update(['enabled' => $enabled]);
         }
 
         Cache::forget('payment_methods_enabled');
@@ -110,21 +132,11 @@ class PaymentSettingController extends Controller
      * GET /payment-methods
      * Returns the list of enabled payment method keys.
      * Cached for 5 minutes to reduce DB hits.
-     * cash_on_delivery is always included.
+     * Falls back to COD only if no methods are enabled.
      */
     public function publicIndex(): JsonResponse
     {
-        $methods = Cache::remember('payment_methods_enabled', 300, function () {
-            return PaymentSetting::where('enabled', true)
-                ->orderBy('sort_order')
-                ->pluck('method')
-                ->toArray();
-        });
-
-        // Guarantee COD is always present in the response.
-        if (!in_array('cash_on_delivery', $methods, true)) {
-            $methods[] = 'cash_on_delivery';
-        }
+        $methods = Cache::remember('payment_methods_enabled', 300, fn () => PaymentSetting::enabledMethods());
 
         return response()->json([
             'success' => true,
