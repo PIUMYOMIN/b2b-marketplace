@@ -13,6 +13,9 @@ use App\Models\CouponUsage;
 use App\Models\Delivery;
 use App\Notifications\OrderPlaced;
 use App\Notifications\OrderPaymentConfirmed;
+use App\Notifications\NewOrderForSeller;
+use App\Notifications\NewOrderForAdmin;
+use App\Services\AdminNotificationDispatcher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -126,8 +129,9 @@ class PaymentService
     {
         $shouldNotifyBuyer = false;
         $shouldNotifySeller = false;
+        $shouldNotifyAdmin = false;
 
-        DB::transaction(function () use ($order, $gatewayResult, &$shouldNotifyBuyer, &$shouldNotifySeller) {
+        DB::transaction(function () use ($order, $gatewayResult, &$shouldNotifyBuyer, &$shouldNotifySeller, &$shouldNotifyAdmin) {
             $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->first();
 
             if (! $lockedOrder) {
@@ -165,6 +169,8 @@ class PaymentService
             $shouldNotifySeller = $lockedOrder->payment_status !== Order::PAYMENT_STATUS_PAID
                 || $lockedOrder->status !== Order::STATUS_CONFIRMED;
             $shouldNotifyBuyer = $lockedOrder->payment_status !== Order::PAYMENT_STATUS_PAID;
+            $shouldNotifyAdmin = $lockedOrder->payment_method !== Order::PAYMENT_CASH_ON_DELIVERY
+                && $lockedOrder->payment_status !== Order::PAYMENT_STATUS_PAID;
 
             $updates = [
                 'payment_status' => Order::PAYMENT_STATUS_PAID,
@@ -227,6 +233,13 @@ class PaymentService
                     'error' => $e->getMessage(),
                 ]);
             }
+        }
+
+        if ($shouldNotifyAdmin) {
+            app(AdminNotificationDispatcher::class)->notifyAdmins(
+                new NewOrderForAdmin($order),
+                "Admin new-order notification after payment failed for order {$order->id}."
+            );
         }
 
         Log::info("Payment confirmed", [

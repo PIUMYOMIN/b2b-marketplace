@@ -954,8 +954,8 @@ class OrderController extends Controller
 
                 // ── Fire notifications ──────────────────────────────────────
                 // COD: send buyer + seller confirmation immediately.
-                // Mobile/wallet: buyer OrderPlaced email is deferred until
-                // PaymentService::markPaid() runs after gateway payment succeeds.
+                // Non-COD order notifications are deferred until the gateway
+                // confirms payment in PaymentService::markPaid().
                 try {
                     if ($order->payment_method === Order::PAYMENT_CASH_ON_DELIVERY) {
                         $order->buyer->notify(new OrderPlaced($order));
@@ -977,6 +977,8 @@ class OrderController extends Controller
 
             // Clear cart immediately only for COD. Online payments keep the cart
             // until the gateway callback confirms payment, so buyers can retry.
+            // Online order admin email/push is sent by markPaid() only after
+            // gateway confirmation; COD is confirmed on placement.
             if ($request->payment_method === Order::PAYMENT_CASH_ON_DELIVERY) {
                 Cart::where('user_id', $user->id)->delete();
             }
@@ -1015,12 +1017,14 @@ class OrderController extends Controller
                 }
             }
 
-            $adminNotifications = app(AdminNotificationDispatcher::class);
-            foreach ($orders as $order) {
-                $adminNotifications->notifyAdmins(
-                    new NewOrderForAdmin($order),
-                    "Admin new-order notification failed for order {$order->id}."
-                );
+            if ($request->payment_method === Order::PAYMENT_CASH_ON_DELIVERY) {
+                $adminNotifications = app(AdminNotificationDispatcher::class);
+                foreach ($orders as $order) {
+                    $adminNotifications->notifyAdmins(
+                        new NewOrderForAdmin($order),
+                        "Admin new-order notification failed for order {$order->id}."
+                    );
+                }
             }
 
             return response()->json([
